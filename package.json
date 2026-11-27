@@ -1,0 +1,29 @@
+{
+  "name": "callcraft",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Real-time voice meetings with an AI forward-deployed engineer that drafts your website spec live.",
+  "packageManager": "pnpm@10.12.1",
+  "engines": {
+    "node": ">=20.9.0"
+  },
+  "scripts": {
+    "dev": "turbo run dev",
+    "build": "turbo run build",
+    "lint": "turbo run lint",
+    "typecheck": "turbo run typecheck",
+    "format": "prettier --write \"**/*.{ts,tsx,md,json,css,yaml,yml}\"",
+    "db:generate": "pnpm --filter @callcraft/db generate",
+    "db:migrate": "pnpm --filter @callcraft/db migrate",
+    "db:push": "pnpm --filter @callcraft/db push",
+    "db:studio": "pnpm --filter @callcraft/db studio"
+  },
+  "devDependencies": {
+    "@typescript-eslint/eslint-plugin": "^7.18.0",
+    "@typescript-eslint/parser": "^7.18.0",
+    "eslint": "^8.57.1",
+    "prettier": "^3.4.2",
+    "turbo": "^2.3.3",
+    "typescript": "^5.7.2"
+  }
+}
