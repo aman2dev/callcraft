@@ -1,0 +1,52 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum RoomStatus {
+  ACTIVE
+  ENDED
+}
+
+enum ParticipantRole {
+  HUMAN
+  AGENT
+}
+
+model Room {
+  id           String         @id
+  title        String
+  status       RoomStatus     @default(ACTIVE)
+  createdAt    DateTime       @default(now())
+  participants Participant[]
+  specDocument SpecDocument?
+
+  @@map("rooms")
+}
+
+model Participant {
+  id        String          @id @default(cuid())
+  roomId    String
+  name      String
+  role      ParticipantRole @default(HUMAN)
+  createdAt DateTime        @default(now())
+  room      Room            @relation(fields: [roomId], references: [id], onDelete: Cascade)
+
+  @@index([roomId])
+  @@map("participants")
+}
+
+model SpecDocument {
+  id              String   @id @default(cuid())
+  roomId          String   @unique
+  markdownContent String   @default("")
+  jsonSpec        Json?
+  updatedAt       DateTime @updatedAt
+  room            Room     @relation(fields: [roomId], references: [id], onDelete: Cascade)
+
+  @@map("spec_documents")
+}
