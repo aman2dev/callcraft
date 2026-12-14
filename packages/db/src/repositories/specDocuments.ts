@@ -5,6 +5,7 @@ export interface UpsertSpecInput {
   roomId: string;
   markdownContent: string;
   jsonSpec: Prisma.InputJsonValue;
+  designHtml?: string;
 }
 
 export const specDocumentRepository = {
@@ -14,11 +15,27 @@ export const specDocumentRepository = {
       update: {
         markdownContent: input.markdownContent,
         jsonSpec: input.jsonSpec,
+        ...(input.designHtml !== undefined
+          ? { designHtml: input.designHtml }
+          : {}),
       },
       create: {
         roomId: input.roomId,
         markdownContent: input.markdownContent,
         jsonSpec: input.jsonSpec,
+        designHtml: input.designHtml ?? "",
+      },
+    });
+  },
+
+  upsertDesignHtml(roomId: string, designHtml: string) {
+    return prisma.specDocument.upsert({
+      where: { roomId },
+      update: { designHtml },
+      create: {
+        roomId,
+        markdownContent: "",
+        designHtml,
       },
     });
   },

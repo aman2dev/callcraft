@@ -45,6 +45,7 @@ model SpecDocument {
   roomId          String   @unique
   markdownContent String   @default("")
   jsonSpec        Json?
+  designHtml      String   @default("")
   updatedAt       DateTime @updatedAt
   room            Room     @relation(fields: [roomId], references: [id], onDelete: Cascade)
 
