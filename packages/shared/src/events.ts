@@ -1,5 +1,10 @@
 import type { AiAudioChunkMessage, AudioChunkMessage } from "./audio";
 import type {
+  AiTranscriptPayload,
+  DesignStatusPayload,
+  DesignUpdatePayload,
+} from "./design";
+import type {
   ParticipantSummary,
   RoomStatePayload,
   RoomSummary,
@@ -42,6 +47,17 @@ export interface LeaveRoomPayload {
   roomId: string;
 }
 
+export interface TextPromptPayload {
+  roomId: string;
+  text: string;
+}
+
+export interface RestoreDesignPayload {
+  roomId: string;
+  html: string;
+  changeSummary?: string;
+}
+
 export interface UserJoinedPayload {
   participant: ParticipantSummary;
 }
@@ -82,6 +98,8 @@ export interface ClientToServerEvents {
   "toggle-mute": (payload: ToggleMutePayload) => void;
   "toggle-ai-listener": (payload: ToggleAiListenerPayload) => void;
   "audio-chunk": (payload: AudioChunkMessage) => void;
+  "text-prompt": (payload: TextPromptPayload) => void;
+  "restore-design": (payload: RestoreDesignPayload) => void;
   "leave-room": (payload: LeaveRoomPayload) => void;
 }
 
@@ -98,6 +116,9 @@ export interface ServerToClientEvents {
   "mute-toggled": (payload: MuteToggledPayload) => void;
   "ai-listener-toggled": (payload: AiListenerToggledPayload) => void;
   "spec-updated": (payload: SpecUpdatePayload) => void;
+  "design-updated": (payload: DesignUpdatePayload) => void;
+  "design-status": (payload: DesignStatusPayload) => void;
+  "ai-transcript": (payload: AiTranscriptPayload) => void;
   "ai-audio-chunk": (payload: AiAudioChunkMessage) => void;
   error: (payload: SocketErrorPayload) => void;
 }

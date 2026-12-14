@@ -37,6 +37,7 @@ export interface SpecDocumentPayload {
   roomId: string;
   markdownContent: string;
   jsonSpec: WebsiteSpec | null;
+  designHtml: string;
   updatedAt: string;
 }
 
