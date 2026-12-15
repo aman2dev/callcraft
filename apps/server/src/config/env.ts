@@ -11,7 +11,8 @@ const envSchema = z.object({
   GEMINI_API_KEY: z.string().optional(),
   GEMINI_LIVE_MODEL: z
     .string()
-    .default("gemini-2.0-flash-live-001"),
+    .default("gemini-2.5-flash-native-audio-preview-12-2025"),
+  GEMINI_DESIGN_MODEL: z.string().default("gemini-2.5-flash"),
   AI_MOCK_MODE: z
     .enum(["true", "false"])
     .default("true")

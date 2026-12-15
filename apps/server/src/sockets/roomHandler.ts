@@ -7,6 +7,8 @@ import { logger } from "../config/logger";
 import {
   closeAiSession,
   pauseAiListener,
+  pushAiTextPrompt,
+  restoreAiDesign,
   startAiListener,
 } from "../services/aiSessionManager";
 import { roomPresence } from "../services/roomPresence";
@@ -171,13 +173,53 @@ export function registerRoomHandlers(
     });
 
     if (active) {
-      startAiListener(
+      void startAiListener(
         roomId,
         roomPresence.getTitle(roomId) ?? "Untitled project",
       );
     } else {
       pauseAiListener(roomId);
     }
+  });
+
+  socket.on("text-prompt", async (payload) => {
+    if (!requireMember(socket, payload.roomId)) {
+      return;
+    }
+
+    const text = payload.text?.trim();
+    if (!text) {
+      return;
+    }
+
+    const roomId = payload.roomId;
+
+    if (!roomPresence.isAiActive(roomId)) {
+      roomPresence.setAiActive(roomId, true);
+      io.to(roomId).emit("ai-listener-toggled", {
+        roomId,
+        active: true,
+        bySocketId: socket.id,
+      });
+      await startAiListener(
+        roomId,
+        roomPresence.getTitle(roomId) ?? "Untitled project",
+      );
+    }
+
+    pushAiTextPrompt(roomId, text);
+  });
+
+  socket.on("restore-design", (payload) => {
+    if (!requireMember(socket, payload.roomId)) {
+      return;
+    }
+
+    if (!payload.html?.trim()) {
+      return;
+    }
+
+    restoreAiDesign(payload.roomId, payload.html, payload.changeSummary);
   });
 
   socket.on("disconnect", (reason) => {

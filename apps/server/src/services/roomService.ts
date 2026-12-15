@@ -100,6 +100,7 @@ export async function getSpecDocument(
     markdownContent: spec.markdownContent,
     jsonSpec:
       (spec.jsonSpec as unknown as WebsiteSpec | null) ?? null,
+    designHtml: spec.designHtml,
     updatedAt: spec.updatedAt.toISOString(),
   };
 }
@@ -114,4 +115,11 @@ export async function persistSpecDocument(
     markdownContent: markdown,
     jsonSpec: jsonSpec as unknown as Prisma.InputJsonValue,
   });
+}
+
+export async function persistDesignHtml(
+  roomId: string,
+  designHtml: string,
+): Promise<void> {
+  await specDocumentRepository.upsertDesignHtml(roomId, designHtml);
 }
