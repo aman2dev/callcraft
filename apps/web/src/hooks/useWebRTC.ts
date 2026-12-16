@@ -3,6 +3,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type {
   AiAudioChunkMessage,
+  AiTranscriptPayload,
+  DesignStatusPayload,
+  DesignUpdatePayload,
   ParticipantSummary,
   ServerAnswerPayload,
   ServerIceCandidatePayload,
@@ -38,9 +41,14 @@ interface UseWebRTCResult {
   toggleAiListener: () => void;
   agentSpeaking: boolean;
   specUpdate: SpecUpdatePayload | null;
+  designUpdate: DesignUpdatePayload | null;
+  designStatus: DesignStatusPayload;
+  transcripts: AiTranscriptPayload[];
   error: string | null;
   leave: () => void;
   sendAudioChunk: (data: ArrayBuffer, sequence: number) => void;
+  sendTextPrompt: (text: string) => void;
+  restoreDesign: (html: string, changeSummary?: string) => void;
 }
 
 const ICE_SERVERS: RTCIceServer[] = [
@@ -82,6 +90,14 @@ export function useWebRTC({
   const [aiListenerActive, setAiListenerActive] = useState(false);
   const [agentSpeaking, setAgentSpeaking] = useState(false);
   const [specUpdate, setSpecUpdate] = useState<SpecUpdatePayload | null>(null);
+  const [designUpdate, setDesignUpdate] = useState<DesignUpdatePayload | null>(
+    null,
+  );
+  const [designStatus, setDesignStatus] = useState<DesignStatusPayload>({
+    roomId,
+    generating: false,
+  });
+  const [transcripts, setTranscripts] = useState<AiTranscriptPayload[]>([]);
   const [error, setError] = useState<string | null>(null);
 
   const socketRef = useRef<RoomSocket | null>(null);
@@ -606,6 +622,26 @@ export function useWebRTC({
     socket.on("spec-updated", (payload) => {
       setSpecUpdate(payload);
     });
+    socket.on("design-updated", (payload) => {
+      setDesignUpdate(payload);
+    });
+    socket.on("design-status", (payload) => {
+      setDesignStatus(payload);
+    });
+    socket.on("ai-transcript", (payload) => {
+      setTranscripts((previous) => {
+        const last = previous[previous.length - 1];
+        if (last && last.speaker === payload.speaker && !last.final) {
+          const next = [...previous];
+          next[next.length - 1] = {
+            ...payload,
+            text: `${last.text}${payload.text}`,
+          };
+          return next;
+        }
+        return [...previous.slice(-24), payload];
+      });
+    });
     socket.on("ai-audio-chunk", (chunk) => {
       playAiChunk(chunk);
     });
@@ -703,6 +739,33 @@ export function useWebRTC({
     [roomId],
   );
 
+  const sendTextPrompt = useCallback(
+    (text: string): void => {
+      const trimmed = text.trim();
+      const socket = socketRef.current;
+
+      if (!trimmed || !socket?.connected || !joinedRef.current) {
+        return;
+      }
+
+      socket.emit("text-prompt", { roomId, text: trimmed });
+    },
+    [roomId],
+  );
+
+  const restoreDesign = useCallback(
+    (html: string, changeSummary?: string): void => {
+      const socket = socketRef.current;
+
+      if (!html.trim() || !socket?.connected || !joinedRef.current) {
+        return;
+      }
+
+      socket.emit("restore-design", { roomId, html, changeSummary });
+    },
+    [roomId],
+  );
+
   const leave = useCallback((): void => {
     leavingRef.current = true;
     const socket = socketRef.current;
@@ -748,8 +811,13 @@ export function useWebRTC({
     toggleAiListener,
     agentSpeaking,
     specUpdate,
+    designUpdate,
+    designStatus,
+    transcripts,
     error,
     leave,
     sendAudioChunk,
+    sendTextPrompt,
+    restoreDesign,
   };
 }
