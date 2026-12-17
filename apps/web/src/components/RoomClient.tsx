@@ -2,7 +2,13 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
 import type {
   ParticipantSummary,
   RoomDetail,
@@ -18,14 +24,15 @@ import { cn, copyText } from "@/lib/utils";
 import { AgentCard } from "./AgentCard";
 import { Brand } from "./Brand";
 import { ControlBar } from "./ControlBar";
+import { DesignCanvas, type DesignRevision } from "./DesignCanvas";
 import { NameGate } from "./NameGate";
 import { ParticipantTile } from "./ParticipantTile";
 import { RemoteAudio } from "./RemoteAudio";
-import { SpecDrawer } from "./SpecDrawer";
 import {
   CheckIcon,
   CopyIcon,
-  FileTextIcon,
+  EyeIcon,
+  SendIcon,
   UsersIcon,
   XIcon,
 } from "./icons";
@@ -73,11 +80,14 @@ export function RoomClient({
   const [roomError, setRoomError] = useState<string | null>(null);
   const [initialSpec, setInitialSpec] =
     useState<SpecDocumentPayload | null>(null);
-  const [specOpen, setSpecOpen] = useState(false);
+  const [mobileCanvasOpen, setMobileCanvasOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const [dismissedError, setDismissedError] = useState<string | null>(null);
+  const [promptInput, setPromptInput] = useState("");
+  const [revisions, setRevisions] = useState<DesignRevision[]>([]);
 
   const copiedTimerRef = useRef<number | null>(null);
+  const transcriptEndRef = useRef<HTMLDivElement | null>(null);
   const pcmSinkRef = useRef<
     ((data: ArrayBuffer, sequence: number) => void) | null
   >(null);
@@ -126,6 +136,24 @@ export function RoomClient({
 
       if (specResult.status === "fulfilled") {
         setInitialSpec(specResult.value);
+        if (specResult.value.designHtml?.trim()) {
+          setRevisions((prev) =>
+            prev.length === 0
+              ? [
+                  {
+                    html: specResult.value.designHtml,
+                    title:
+                      roomResult.status === "fulfilled"
+                        ? roomResult.value.title
+                        : "Saved design",
+                    changeSummary: "Loaded saved design",
+                    revision: 1,
+                    updatedAt: specResult.value.updatedAt,
+                  },
+                ]
+              : prev,
+          );
+        }
       }
 
       setRoomLoading(false);
@@ -135,6 +163,34 @@ export function RoomClient({
       cancelled = true;
     };
   }, [roomId]);
+
+  useEffect(() => {
+    if (!rtc.designUpdate) {
+      return;
+    }
+
+    const update = rtc.designUpdate;
+    setRevisions((previous) => {
+      const latest = previous[previous.length - 1];
+      if (latest && latest.html === update.html) {
+        return previous;
+      }
+      return [
+        ...previous.slice(-19),
+        {
+          html: update.html,
+          title: update.title,
+          changeSummary: update.changeSummary,
+          revision: previous.length + 1,
+          updatedAt: update.updatedAt,
+        },
+      ];
+    });
+  }, [rtc.designUpdate]);
+
+  useEffect(() => {
+    transcriptEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [rtc.transcripts]);
 
   useEffect(() => {
     if (displayName) {
@@ -147,12 +203,6 @@ export function RoomClient({
       setDisplayName(stored);
     }
   }, [displayName]);
-
-  useEffect(() => {
-    if (window.matchMedia("(min-width: 1024px)").matches) {
-      setSpecOpen(true);
-    }
-  }, []);
 
   useEffect(() => {
     setDismissedError(null);
@@ -190,12 +240,8 @@ export function RoomClient({
     }, 1800);
   };
 
-  const closeSpec = useCallback((): void => {
-    setSpecOpen(false);
-  }, []);
-
-  const toggleSpec = useCallback((): void => {
-    setSpecOpen((open) => !open);
+  const toggleMobileCanvas = useCallback((): void => {
+    setMobileCanvasOpen((open) => !open);
   }, []);
 
   const leaveRoom = rtc.leave;
@@ -205,11 +251,42 @@ export function RoomClient({
     router.push("/");
   }, [leaveRoom, router]);
 
-  const title = room?.title ?? "Voice room";
+  const handlePromptSubmit = (event: FormEvent<HTMLFormElement>): void => {
+    event.preventDefault();
+    const trimmed = promptInput.trim();
+    if (!trimmed) {
+      return;
+    }
+
+    rtc.sendTextPrompt(trimmed);
+    setPromptInput("");
+  };
+
+  const handleUndoDesign = useCallback((): void => {
+    if (revisions.length < 2) {
+      return;
+    }
+
+    const nextHistory = revisions.slice(0, -1);
+    const target = nextHistory[nextHistory.length - 1];
+    setRevisions(nextHistory);
+    rtc.restoreDesign(
+      target.html,
+      `Reverted to v${target.revision}: ${target.changeSummary}`,
+    );
+  }, [revisions, rtc]);
+
+  const title = room?.title ?? "Solo Design Studio";
   const markdown =
     rtc.specUpdate?.markdown ?? initialSpec?.markdownContent ?? "";
   const updatedAt =
     rtc.specUpdate?.updatedAt ?? initialSpec?.updatedAt ?? null;
+  const currentRevision = revisions[revisions.length - 1] ?? null;
+  const currentHtml =
+    currentRevision?.html ??
+    rtc.designUpdate?.html ??
+    initialSpec?.designHtml ??
+    "";
   const micLevel = rtc.isMuted ? 0 : mic.level;
   const selfParticipant = rtc.participants.find(
     (participant) => participant.socketId === rtc.selfSocketId,
@@ -271,12 +348,15 @@ export function RoomClient({
               <h1 className="truncate text-sm font-medium text-white">
                 {title}
               </h1>
-              <span className="hidden rounded-full border border-white/10 bg-white/5 px-2 py-0.5 font-mono text-[10px] text-slate-500 sm:inline">
+              <span className="hidden rounded-full border border-accent-400/25 bg-accent-500/10 px-2 py-0.5 text-[10px] font-medium text-accent-200 sm:inline">
+                Solo Mode
+              </span>
+              <span className="hidden rounded-full border border-white/10 bg-white/5 px-2 py-0.5 font-mono text-[10px] text-slate-500 md:inline">
                 {roomId}
               </span>
             </div>
             <p className="mt-0.5 text-[11px] text-slate-500">
-              Audio-only room · {rtc.participants.length} joined
+              Voice + Live iframe designer · {rtc.participants.length} joined
             </p>
           </div>
         </div>
@@ -300,132 +380,159 @@ export function RoomClient({
           </button>
           <button
             type="button"
-            onClick={toggleSpec}
-            title="Toggle live spec"
-            aria-pressed={specOpen}
-            className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/10 bg-white/[0.03] text-slate-300 transition hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-400/60 md:hidden"
+            onClick={toggleMobileCanvas}
+            title="Toggle design canvas"
+            aria-pressed={mobileCanvasOpen}
+            className="flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.03] px-2.5 py-1.5 text-[11px] text-slate-300 transition hover:bg-white/10 hover:text-white lg:hidden"
           >
-            <FileTextIcon className="h-4 w-4" />
+            <EyeIcon className="h-3.5 w-3.5" />
+            <span>{mobileCanvasOpen ? "Voice" : "Preview"}</span>
           </button>
         </div>
       </header>
 
-      <div className="flex min-h-0 flex-1">
-        <section className="flex min-w-0 flex-1 flex-col">
-          <div className="flex-1 overflow-y-auto px-4 pb-32 pt-5 lg:px-6">
-            <div className="mx-auto max-w-5xl">
-              <div className="mb-4 flex items-end justify-between gap-4">
-                <div>
-                  <p className="text-[10px] font-medium uppercase tracking-[0.18em] text-slate-500">
-                    Live room
-                  </p>
-                  <h2 className="mt-1 text-lg font-semibold tracking-tight text-white">
-                    {rtc.participants.length > 1
-                      ? "The conversation is live"
-                      : "Waiting for the room to fill"}
-                  </h2>
-                </div>
-                <div className="hidden items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.03] px-3 py-1.5 text-[11px] text-slate-400 sm:flex">
-                  <UsersIcon className="h-3.5 w-3.5" />
-                  {rtc.participants.length} in the room
-                </div>
-              </div>
+      <div className="flex min-h-0 flex-1 overflow-hidden">
+        <aside
+          className={cn(
+            "flex w-full shrink-0 flex-col border-r border-white/10 bg-surface-900/40 lg:w-[360px] xl:w-[390px]",
+            mobileCanvasOpen ? "hidden lg:flex" : "flex",
+          )}
+        >
+          <div className="flex-1 space-y-3 overflow-y-auto p-4 pb-2">
+            <AgentCard
+              active={rtc.aiListenerActive}
+              speaking={rtc.agentSpeaking}
+            />
 
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
-                <AgentCard
-                  active={rtc.aiListenerActive}
-                  speaking={rtc.agentSpeaking}
+            <ParticipantTile
+              participant={
+                selfParticipant
+                  ? { ...selfParticipant, muted: rtc.isMuted }
+                  : localPlaceholder
+              }
+              level={micLevel}
+              isSelf
+            />
+
+            {rtc.participants
+              .filter(
+                (participant) =>
+                  participant.socketId !== rtc.selfSocketId,
+              )
+              .map((participant) => (
+                <ParticipantTile
+                  key={participant.socketId}
+                  participant={participant}
+                  level={rtc.audioLevels[participant.socketId] ?? 0}
+                  isSelf={false}
                 />
+              ))}
 
-                {selfParticipant ? (
-                  <ParticipantTile
-                    participant={{
-                      ...selfParticipant,
-                      muted: rtc.isMuted,
-                    }}
-                    level={micLevel}
-                    isSelf
-                  />
-                ) : (
-                  <ParticipantTile
-                    participant={localPlaceholder}
-                    level={micLevel}
-                    isSelf
-                  />
-                )}
-
-                {rtc.participants
-                  .filter(
-                    (participant) =>
-                      participant.socketId !== rtc.selfSocketId,
-                  )
-                  .map((participant) => (
-                    <ParticipantTile
-                      key={participant.socketId}
-                      participant={participant}
-                      level={
-                        rtc.audioLevels[participant.socketId] ?? 0
-                      }
-                      isSelf={false}
-                    />
-                  ))}
+            {!mic.isReady && (
+              <div className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.02] px-3.5 py-2.5 text-xs text-slate-400">
+                <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-slate-500/30 border-t-accent-400" />
+                Requesting microphone access…
               </div>
+            )}
 
-              <div className="mt-4 flex flex-col gap-3 rounded-xl border border-white/10 bg-white/[0.02] px-4 py-3 text-xs text-slate-500 sm:flex-row sm:items-center sm:justify-between">
-                <span className="flex items-center gap-2">
-                  <span
-                    className={cn(
-                      "h-1.5 w-1.5 rounded-full",
-                      rtc.connectionState === "connected"
-                        ? "bg-emerald-400"
-                        : "bg-amber-400 animate-pulse-soft",
-                    )}
-                  />
-                  {rtc.connectionState === "connected"
-                    ? "Voice is connected. The AI agent is one toggle away."
-                    : "Preparing your audio connection…"}
+            {mic.error && (
+              <div
+                role="status"
+                className="rounded-xl border border-amber-400/20 bg-amber-500/10 px-3.5 py-2.5 text-xs leading-5 text-amber-200"
+              >
+                {mic.error}
+              </div>
+            )}
+
+            <div className="rounded-2xl border border-white/10 bg-black/25 p-3">
+              <div className="mb-2 flex items-center justify-between text-[10px] font-medium uppercase tracking-[0.16em] text-slate-500">
+                <span>Live conversation</span>
+                <span className="flex items-center gap-1">
+                  <UsersIcon className="h-3 w-3" />
+                  {rtc.aiListenerActive ? "Active" : "Paused"}
                 </span>
-                <button
-                  type="button"
-                  onClick={handleCopy}
-                  className="inline-flex items-center gap-1.5 self-start font-medium text-accent-300 transition hover:text-accent-200 sm:self-auto"
-                >
-                  {copied ? (
-                    <CheckIcon className="h-3.5 w-3.5" />
-                  ) : (
-                    <CopyIcon className="h-3.5 w-3.5" />
-                  )}
-                  {copied ? "Invite link copied" : "Copy invite link"}
-                </button>
               </div>
 
-              {!mic.isReady && (
-                <div className="mt-3 flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.02] px-4 py-3 text-xs text-slate-400">
-                  <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-slate-500/30 border-t-accent-400" />
-                  Requesting microphone access…
-                </div>
-              )}
-
-              {mic.error && (
-                <div
-                  role="status"
-                  className="mt-3 rounded-xl border border-amber-400/20 bg-amber-500/10 px-4 py-3 text-xs leading-5 text-amber-200"
-                >
-                  {mic.error}
-                </div>
-              )}
+              <div className="max-h-48 space-y-2 overflow-y-auto pr-1 text-xs">
+                {rtc.transcripts.length === 0 ? (
+                  <p className="leading-5 text-slate-500">
+                    Click <strong className="text-slate-300">AI listener</strong>{" "}
+                    below and describe your app — or type a prompt directly.
+                  </p>
+                ) : (
+                  rtc.transcripts.map((entry, idx) => (
+                    <div
+                      key={`${entry.speaker}-${idx}`}
+                      className={cn(
+                        "rounded-xl px-3 py-2 leading-5",
+                        entry.speaker === "ai"
+                          ? "border border-accent-500/20 bg-accent-500/10 text-slate-200"
+                          : "bg-white/[0.05] text-slate-300",
+                      )}
+                    >
+                      <span className="mr-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                        {entry.speaker === "ai" ? "AI" : "You"}:
+                      </span>
+                      {entry.text}
+                    </div>
+                  ))
+                )}
+                <div ref={transcriptEndRef} />
+              </div>
             </div>
           </div>
-        </section>
 
-        <SpecDrawer
-          open={specOpen}
-          onClose={closeSpec}
-          roomId={roomId}
-          markdown={markdown}
-          updatedAt={updatedAt}
-          aiActive={rtc.aiListenerActive}
-        />
+          <form
+            onSubmit={handlePromptSubmit}
+            className="border-t border-white/10 bg-surface-900/70 p-3 pb-24 lg:pb-24"
+          >
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                value={promptInput}
+                onChange={(event) => setPromptInput(event.target.value)}
+                disabled={rtc.connectionState !== "connected"}
+                placeholder="Type a tweak (e.g. 'Add pricing table')"
+                className="min-w-0 flex-1 rounded-xl border border-white/10 bg-black/35 px-3 py-2 text-xs text-white placeholder:text-slate-500 outline-none transition focus:border-accent-400/50 disabled:opacity-50"
+              />
+              <button
+                type="submit"
+                disabled={
+                  rtc.connectionState !== "connected" || !promptInput.trim()
+                }
+                aria-label="Send design prompt"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-accent-500 text-white transition hover:bg-accent-400 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <SendIcon className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </form>
+        </aside>
+
+        <div
+          className={cn(
+            "min-h-0 min-w-0 flex-1",
+            mobileCanvasOpen ? "flex" : "hidden lg:flex",
+          )}
+        >
+          <DesignCanvas
+            roomId={roomId}
+            title={currentRevision?.title ?? title}
+            html={currentHtml}
+            changeSummary={currentRevision?.changeSummary ?? ""}
+            revision={currentRevision?.revision ?? 0}
+            canUndo={revisions.length > 1}
+            onUndo={handleUndoDesign}
+            generating={rtc.designStatus.generating}
+            generatingMessage={rtc.designStatus.message}
+            markdown={markdown}
+            specUpdatedAt={updatedAt}
+            aiActive={rtc.aiListenerActive}
+            onQuickStart={(starter) => {
+              rtc.sendTextPrompt(starter);
+            }}
+          />
+        </div>
       </div>
 
       <ControlBar
@@ -434,8 +541,8 @@ export function RoomClient({
         aiActive={rtc.aiListenerActive}
         onToggleAi={rtc.toggleAiListener}
         aiDisabled={rtc.connectionState !== "connected"}
-        specOpen={specOpen}
-        onToggleSpec={toggleSpec}
+        specOpen={mobileCanvasOpen}
+        onToggleSpec={toggleMobileCanvas}
         onLeave={handleLeave}
       />
 
