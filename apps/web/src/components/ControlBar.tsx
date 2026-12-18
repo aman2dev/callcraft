@@ -103,7 +103,7 @@ export function ControlBar({
         </ControlButton>
 
         <ControlButton
-          label="Live spec"
+          label={specOpen ? "Voice view" : "Design canvas"}
           active={specOpen}
           activeClassName="bg-cyan-500/15 text-cyan-200 hover:bg-cyan-500/25"
           onClick={onToggleSpec}
